@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "name": "Dompetku",
+    "slug": "money-tracker-app",
+    "icon": "./assets/images/icon.png",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/images/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F5F4F0"
+    },
+    "android": {
+      "package": "com.zefanya.dompetku",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/adaptive-icon.png",
+        "backgroundColor": "#F5F4F0"
+      }
+    },
+    "ios": {
+      "icon": "./assets/images/icon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "3ab6327c-84a3-452a-b97f-1c92c7ba9a36"
+      }
+    }
+  },
+  "plugins": [
+    "expo-sqlite",
+    "expo-font"
+  ]
+}
