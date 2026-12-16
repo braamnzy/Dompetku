@@ -296,4 +296,107 @@ export const Repository = {
     await db.runAsync('DELETE FROM schema_periods WHERE schema_id = ?', [schemaId]);
     await db.runAsync('DELETE FROM schemas WHERE id = ?', [schemaId]);
   },
+
+  // Export seluruh tabel database ke objek JSON terstruktur
+  async exportAllData() {
+    const db = await getDB();
+    const schemas = await db.getAllAsync<any>('SELECT * FROM schemas');
+    const schema_periods = await db.getAllAsync<any>('SELECT * FROM schema_periods');
+    const period_transactions = await db.getAllAsync<any>('SELECT * FROM period_transactions');
+    const meal_logs = await db.getAllAsync<any>('SELECT * FROM meal_logs');
+    const snack_logs = await db.getAllAsync<any>('SELECT * FROM snack_logs');
+
+    return {
+      app: 'Dompetku',
+      version: 1,
+      exported_at: new Date().toISOString(),
+      data: {
+        schemas,
+        schema_periods,
+        period_transactions,
+        meal_logs,
+        snack_logs,
+      },
+    };
+  },
+
+  // Restore / Import seluruh data dari file backup JSON ke SQLite
+  async importAllData(payload: any) {
+    if (!payload || payload.app !== 'Dompetku' || !payload.data) {
+      throw new Error('Format file backup tidak valid atau bukan berasal dari Dompetku.');
+    }
+
+    const {
+      schemas = [],
+      schema_periods = [],
+      period_transactions = [],
+      meal_logs = [],
+      snack_logs = [],
+    } = payload.data;
+
+    const db = await getDB();
+
+    await db.withTransactionAsync(async () => {
+      // Bersihkan data lama sebelum restore agar tidak terjadi bentrok Primary Key
+      await db.runAsync('DELETE FROM snack_logs');
+      await db.runAsync('DELETE FROM meal_logs');
+      await db.runAsync('DELETE FROM period_transactions');
+      await db.runAsync('DELETE FROM schema_periods');
+      await db.runAsync('DELETE FROM schemas');
+
+      for (const s of schemas) {
+        await db.runAsync(
+          `INSERT INTO schemas (id, name, type, anchor_day, is_primary, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [s.id, s.name, s.type, s.anchor_day ?? 2, s.is_primary ? 1 : 0, s.created_at, s.updated_at]
+        );
+      }
+
+      for (const p of schema_periods) {
+        await db.runAsync(
+          `INSERT INTO schema_periods (id, schema_id, sequence_index, month_key, label, tag, start_date, end_date, duration_days, prev_balance, main_income, snack_budget_limit, is_active, created_at, updated_at, is_synced)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            p.id, p.schema_id, p.sequence_index, p.month_key, p.label, p.tag,
+            p.start_date, p.end_date, p.duration_days, p.prev_balance ?? 0,
+            p.main_income ?? 0, p.snack_budget_limit ?? 50000,
+            p.is_active ? 1 : 0, p.created_at, p.updated_at, p.is_synced ? 1 : 0,
+          ]
+        );
+      }
+
+      for (const tx of period_transactions) {
+        await db.runAsync(
+          `INSERT INTO period_transactions (id, period_id, section, category, title, amount, transaction_at, created_at, updated_at, is_synced)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            tx.id, tx.period_id, tx.section, tx.category ?? '', tx.title,
+            tx.amount, tx.transaction_at, tx.created_at, tx.updated_at, tx.is_synced ? 1 : 0,
+          ]
+        );
+      }
+
+      for (const m of meal_logs) {
+        await db.runAsync(
+          `INSERT INTO meal_logs (id, period_id, day_index, date, session, food_name, price, updated_at, is_synced)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            m.id, m.period_id, m.day_index, m.date, m.session,
+            m.food_name, m.price, m.updated_at, m.is_synced ? 1 : 0,
+          ]
+        );
+      }
+
+      for (const sn of snack_logs) {
+        await db.runAsync(
+          `INSERT INTO snack_logs (id, period_id, day_index, date, items_description, total_price, updated_at, is_synced)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            sn.id, sn.period_id, sn.day_index, sn.date,
+            sn.items_description, sn.total_price, sn.updated_at, sn.is_synced ? 1 : 0,
+          ]
+        );
+      }
+    });
+  },
 };

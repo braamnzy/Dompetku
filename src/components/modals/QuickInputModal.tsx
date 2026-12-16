@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS } from '../../theme/colors';
+import { DateScheduler } from '../../services/DateScheduler';
 
 interface DayOption {
   date: string;
@@ -55,7 +56,7 @@ const QuickInputModal = ({
       setCustomTime(`${hh}:${mm}`);
       setShowTimePicker(false);
 
-      const todayStr = now.toISOString().split('T')[0];
+      const todayStr = DateScheduler.getTodayLocal();
       const matchDay = periodDays.find((d) => d.date === todayStr);
       setSelectedDate(matchDay ? matchDay.date : (periodDays[0]?.date || todayStr));
     }
@@ -65,9 +66,9 @@ const QuickInputModal = ({
   const displayDayLabel = activeDayObj
     ? `${activeDayObj.dayName}, ${activeDayObj.shortDate}`
     : (() => {
-        const d = selectedDate ? new Date(selectedDate) : new Date();
-        return `${DAY_NAMES[d.getDay()]} (${selectedDate})`;
-      })();
+      const d = selectedDate ? DateScheduler.parseLocalDate(selectedDate) : new Date();
+      return `${DAY_NAMES[d.getDay()]} (${selectedDate})`;
+    })();
 
   const handleSubmit = () => {
     onSubmit({

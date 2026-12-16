@@ -6,29 +6,47 @@ export interface ReSyncOptions {
 }
 
 export class DateScheduler {
+  // Mengambil tanggal hari ini berdasarkan waktu lokal perangkat (WIB/WITA/WIT)
+  static getTodayLocal(): string {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+
+  static formatLocalDate(date: Date): string {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+
+  static parseLocalDate(dateString: string): Date {
+    const [y, m, d] = dateString.split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }
+
   static getDaysInMonth(year: number, month: number): number {
     return new Date(year, month, 0).getDate();
   }
 
   static getDayOfWeek(dateString: string): number {
-    return new Date(dateString).getDay();
+    return this.parseLocalDate(dateString).getDay();
   }
 
   static addDays(dateString: string, days: number): string {
-    const date = new Date(dateString);
+    const date = this.parseLocalDate(dateString);
     date.setDate(date.getDate() + days);
-    return date.toISOString().split('T')[0];
+    return this.formatLocalDate(date);
   }
 
   static formatMonthKey(dateString: string): string {
-    const date = new Date(dateString);
+    const date = this.parseLocalDate(dateString);
     const month = (date.getMonth() + 1).toString().padStart(2, '0');
     return `${date.getFullYear()}-${month}`;
   }
 
-  /**
-   * Smart Anchor Re-Sync Algorithm
-   */
   static calculateNextPeriodDates(
     lastEndDate: string,
     anchorDay: number,
@@ -77,18 +95,18 @@ export class DateScheduler {
   }
 
   static generatePeriodLabel(startDate: string, endDate: string): string {
-    const start = new Date(startDate);
-    const end = new Date(endDate);
+    const start = this.parseLocalDate(startDate);
+    const end = this.parseLocalDate(endDate);
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
     return `${start.getDate()} ${months[start.getMonth()]} – ${end.getDate()} ${months[end.getMonth()]}`;
   }
 
   static alignToAnchorDay(baseDateStr: string, anchorDay: number): string {
-    const date = new Date(`${baseDateStr}T00:00:00`);
+    const date = this.parseLocalDate(baseDateStr);
     const currentDay = date.getDay();
     const diff = (currentDay - anchorDay + 7) % 7;
     date.setDate(date.getDate() - diff);
-    return date.toISOString().split('T')[0];
+    return this.formatLocalDate(date);
   }
 }

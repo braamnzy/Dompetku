@@ -1,7 +1,7 @@
 import React, { useState, useCallback } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  Modal, TextInput, ActivityIndicator, KeyboardAvoidingView, Platform
+  Modal, TextInput, ActivityIndicator, KeyboardAvoidingView, Platform, Alert
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS } from '../theme/colors';
@@ -9,6 +9,7 @@ import { Repository } from '../db/repository';
 import { AppSchema, SchemaType } from '../db/types';
 import { FinancialCalculator } from '../services/FinancialCalculator';
 import { DateScheduler } from '../services/DateScheduler';
+import { BackupService } from '../services/BackupService';
 
 interface SchemaCardSummary {
   schema: AppSchema;
@@ -89,10 +90,43 @@ const SchemaHub = ({ onSelectSchema }: { onSelectSchema: (id: string) => void })
     loadData();
   }, [loadData]);
 
+  const handleExportBackup = async () => {
+    try {
+      await BackupService.exportBackupToJSON();
+    } catch (err: any) {
+      Alert.alert('Gagal Export', err?.message || 'Terjadi kesalahan saat membuat backup.');
+    }
+  };
+
+  const handleImportBackup = () => {
+    Alert.alert(
+      'Restore Data Backup',
+      'Data lokal saat ini akan digantikan dengan isi file backup yang dipilih. Lanjutkan?',
+      [
+        { text: 'Batal', style: 'cancel' },
+        {
+          text: 'Pilih File',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              const success = await BackupService.importBackupFromJSON();
+              if (success) {
+                await loadData();
+                Alert.alert('Berhasil', 'Seluruh catatan keuangan berhasil dipulihkan.');
+              }
+            } catch (err: any) {
+              Alert.alert('Gagal Restore', err?.message || 'File backup tidak valid.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const handleCreateSchema = async () => {
     if (!newName.trim()) return;
     const schemaId = `schema_${Date.now()}`;
-    const today = new Date().toISOString().split('T')[0];
+    const today = DateScheduler.getTodayLocal();
 
     await Repository.createSchema({
       id: schemaId,
@@ -310,6 +344,27 @@ const SchemaHub = ({ onSelectSchema }: { onSelectSchema: (id: string) => void })
                 <Text style={styles.addSubText}>Atur pencatatan mingguan, bulanan, atau harian</Text>
               </View>
             </TouchableOpacity>
+
+            {/* TOMBOL EXPORT & RESTORE BACKUP */}
+            <View style={styles.backupRow}>
+              <TouchableOpacity
+                style={styles.backupBtn}
+                onPress={handleExportBackup}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.backupBtnText}>📤 Export Backup</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.backupBtn}
+                onPress={handleImportBackup}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.backupBtnText, { color: COLORS.mint }]}>
+                  📥 Restore Data
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
         )}
       </ScrollView>
@@ -523,6 +578,26 @@ const styles = StyleSheet.create({
   addIcon: { fontSize: 22, fontWeight: '700', color: COLORS.mint },
   addTitle: { fontSize: 13, fontWeight: '700', color: COLORS.textMain },
   addSubText: { fontSize: 11, color: COLORS.textMuted, marginTop: 2 },
+  backupRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 2,
+  },
+  backupBtn: {
+    flex: 1,
+    paddingVertical: 13,
+    borderRadius: 16,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.borderDark,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  backupBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textMain,
+  },
   sheetOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' },
   modalSheet: { backgroundColor: COLORS.surface, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, borderTopWidth: 2, borderTopColor: COLORS.mint, maxHeight: '88%' },
   modalTitle: { fontSize: 16, fontWeight: '800', color: COLORS.textMain, marginBottom: 16 },

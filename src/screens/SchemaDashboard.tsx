@@ -137,7 +137,7 @@ const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashb
     const list: { dayIndex: number; date: string; dayName: string; shortDate: string }[] = [];
     for (let i = 0; i < activePeriod.duration_days; i++) {
       const dateStr = DateScheduler.addDays(activePeriod.start_date, i);
-      const d = new Date(dateStr);
+      const d = DateScheduler.parseLocalDate(dateStr);
       list.push({
         dayIndex: i + 1,
         date: dateStr,
@@ -160,7 +160,7 @@ const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashb
     const targetDate = data.selectedDate || periodDays[0]?.date || activePeriod.start_date;
     const targetDayObj = periodDays.find((d) => d.date === targetDate);
     const dayIdx = targetDayObj?.dayIndex ?? 1;
-    const isoTimestamp = `${targetDate}T${data.customTime || '12:00'}:00.000Z`;
+    const localTimestamp = `${targetDate}T${data.customTime || '12:00'}:00`;
     const now = new Date().toISOString();
 
     if (data.type === 'makan') {
@@ -194,7 +194,7 @@ const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashb
         category: data.type === 'dadakan' ? 'Dadakan' : 'Lainnya',
         title: data.name || (data.type === 'dadakan' ? 'Pemasukan Dadakan' : 'Pengeluaran Lain'),
         amount: data.amount,
-        transaction_at: isoTimestamp,
+        transaction_at: localTimestamp,
         created_at: now,
         updated_at: now,
         is_synced: false,
@@ -261,7 +261,7 @@ const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashb
     const newId = `period_${Date.now()}`;
 
     if (periods.length === 0) {
-      const today = new Date().toISOString().split('T')[0];
+      const today = DateScheduler.getTodayLocal();
       const startDate = schema.type === 'WEEKLY'
         ? DateScheduler.alignToAnchorDay(today, anchor)
         : today;
