@@ -1,9 +1,9 @@
 import React, { useState, useCallback } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  Modal, TextInput, ActivityIndicator
+  Modal, TextInput, ActivityIndicator, KeyboardAvoidingView, Platform
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS } from '../theme/colors';
 import { Repository } from '../db/repository';
 import { AppSchema, SchemaType } from '../db/types';
@@ -22,6 +22,7 @@ interface SchemaCardSummary {
 const DAYS_OF_WEEK = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 
 const SchemaHub = ({ onSelectSchema }: { onSelectSchema: (id: string) => void }) => {
+  const insets = useSafeAreaInsets();
   const [items, setItems] = useState<SchemaCardSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [addModalVisible, setAddModalVisible] = useState(false);
@@ -35,11 +36,13 @@ const SchemaHub = ({ onSelectSchema }: { onSelectSchema: (id: string) => void })
     visible: boolean;
     schema: AppSchema | null;
     nameInput: string;
+    anchorInput: number;
     confirmDelete: boolean;
   }>({
     visible: false,
     schema: null,
     nameInput: '',
+    anchorInput: 2,
     confirmDelete: false,
   });
 
@@ -99,19 +102,25 @@ const SchemaHub = ({ onSelectSchema }: { onSelectSchema: (id: string) => void })
       is_primary: items.length === 0,
     });
 
-    const endDate = newType === 'WEEKLY'
-      ? DateScheduler.addDays(today, 6)
-      : DateScheduler.addDays(today, 29);
+    const startDate = newType === 'WEEKLY'
+      ? DateScheduler.alignToAnchorDay(today, newAnchor)
+      : today;
 
-    const duration = newType === 'WEEKLY' ? 7 : 30;
+    const endDate = newType === 'WEEKLY'
+      ? DateScheduler.addDays(startDate, 6)
+      : newType === 'MONTHLY'
+        ? DateScheduler.addDays(startDate, 29)
+        : startDate;
+
+    const duration = newType === 'WEEKLY' ? 7 : newType === 'MONTHLY' ? 30 : 1;
     await Repository.createPeriod({
       id: `period_${Date.now()}`,
       schema_id: schemaId,
       sequence_index: 1,
-      month_key: DateScheduler.formatMonthKey(today),
-      label: DateScheduler.generatePeriodLabel(today, endDate),
+      month_key: DateScheduler.formatMonthKey(startDate),
+      label: DateScheduler.generatePeriodLabel(startDate, endDate),
       tag: newType === 'WEEKLY' ? 'Rutin 7 Hari' : newType === 'MONTHLY' ? 'Bulanan 30 Hari' : 'Catatan Harian',
-      start_date: today,
+      start_date: startDate,
       end_date: endDate,
       duration_days: duration,
       prev_balance: 0,
@@ -125,17 +134,20 @@ const SchemaHub = ({ onSelectSchema }: { onSelectSchema: (id: string) => void })
     onSelectSchema(schemaId);
   };
 
-  const handleRenameSchema = async () => {
+  const handleSaveManageSchema = async () => {
     if (!manageModal.schema || !manageModal.nameInput.trim()) return;
     await Repository.updateSchemaName(manageModal.schema.id, manageModal.nameInput.trim());
-    setManageModal({ visible: false, schema: null, nameInput: '', confirmDelete: false });
+    if (manageModal.schema.type === 'WEEKLY') {
+      await Repository.updateSchemaAnchorDay(manageModal.schema.id, manageModal.anchorInput);
+    }
+    setManageModal({ visible: false, schema: null, nameInput: '', anchorInput: 2, confirmDelete: false });
     await loadData();
   };
 
   const handleDeleteSchema = async () => {
     if (!manageModal.schema) return;
     await Repository.deleteSchema(manageModal.schema.id);
-    setManageModal({ visible: false, schema: null, nameInput: '', confirmDelete: false });
+    setManageModal({ visible: false, schema: null, nameInput: '', anchorInput: 2, confirmDelete: false });
     await loadData();
   };
 
@@ -144,6 +156,7 @@ const SchemaHub = ({ onSelectSchema }: { onSelectSchema: (id: string) => void })
       visible: true,
       schema,
       nameInput: schema.name,
+      anchorInput: schema.anchor_day ?? 2,
       confirmDelete: false,
     });
   };
@@ -157,8 +170,11 @@ const SchemaHub = ({ onSelectSchema }: { onSelectSchema: (id: string) => void })
   const secondaryItems = items.slice(1);
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-      <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom', 'left', 'right']}>
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={[styles.content, { paddingBottom: 32 + insets.bottom }]}
+      >
         {/* Top Bar */}
         <View style={styles.topBar}>
           <View style={styles.localBadge}>
@@ -206,9 +222,11 @@ const SchemaHub = ({ onSelectSchema }: { onSelectSchema: (id: string) => void })
                 <Text style={styles.activePeriodText}>
                   Periode Saat Ini: {primaryItem.activeLabel}
                 </Text>
-                <Text style={styles.anchorHint}>
-                  Mulai tiap {DAYS_OF_WEEK[primaryItem.schema.anchor_day ?? 2]}
-                </Text>
+                {primaryItem.schema.type === 'WEEKLY' && (
+                  <Text style={styles.anchorHint}>
+                    Mulai tiap {DAYS_OF_WEEK[primaryItem.schema.anchor_day ?? 2]}
+                  </Text>
+                )}
 
                 <View style={styles.statsGrid}>
                   <View style={styles.statBox}>
@@ -298,81 +316,89 @@ const SchemaHub = ({ onSelectSchema }: { onSelectSchema: (id: string) => void })
 
       {/* MODAL TAMBAH ANGGARAN */}
       <Modal visible={addModalVisible} transparent animationType="slide" onRequestClose={() => setAddModalVisible(false)}>
-        <View style={styles.sheetOverlay}>
-          <View style={styles.modalSheet}>
-            <Text style={styles.modalTitle}>Buat Anggaran Baru</Text>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.sheetOverlay}
+        >
+          <View style={[styles.modalSheet, { paddingBottom: 20 + insets.bottom }]}>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              <Text style={styles.modalTitle}>Buat Anggaran Baru</Text>
 
-            <Text style={styles.inputLabel}>Nama Anggaran</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Misal: Tabungan Proyek / Kebutuhan Bulanan"
-              placeholderTextColor={COLORS.textMuted}
-              value={newName}
-              onChangeText={setNewName}
-            />
+              <Text style={styles.inputLabel}>Nama Anggaran</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Misal: Tabungan Proyek / Kebutuhan Bulanan"
+                placeholderTextColor={COLORS.textMuted}
+                value={newName}
+                onChangeText={setNewName}
+              />
 
-            <Text style={styles.inputLabel}>Periode Pencatatan</Text>
-            <View style={styles.typeRow}>
-              {[
-                { key: 'WEEKLY', label: 'Mingguan' },
-                { key: 'MONTHLY', label: 'Bulanan' },
-                { key: 'DAILY', label: 'Harian' },
-              ].map((t) => (
-                <TouchableOpacity
-                  key={t.key}
-                  style={[styles.typeChip, newType === t.key && styles.typeChipActive]}
-                  onPress={() => setNewType(t.key as SchemaType)}
-                >
-                  <Text style={[styles.typeChipText, newType === t.key && styles.typeChipTextActive]}>{t.label}</Text>
+              <Text style={styles.inputLabel}>Periode Pencatatan</Text>
+              <View style={styles.typeRow}>
+                {[
+                  { key: 'WEEKLY', label: 'Mingguan' },
+                  { key: 'MONTHLY', label: 'Bulanan' },
+                  { key: 'DAILY', label: 'Harian' },
+                ].map((t) => (
+                  <TouchableOpacity
+                    key={t.key}
+                    style={[styles.typeChip, newType === t.key && styles.typeChipActive]}
+                    onPress={() => setNewType(t.key as SchemaType)}
+                  >
+                    <Text style={[styles.typeChipText, newType === t.key && styles.typeChipTextActive]}>{t.label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              {newType === 'WEEKLY' && (
+                <>
+                  <Text style={styles.inputLabel}>Hari Mulai Mingguan (Anchor Day)</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
+                    {DAYS_OF_WEEK.map((d, idx) => (
+                      <TouchableOpacity
+                        key={d}
+                        style={[styles.dayChip, newAnchor === idx && styles.typeChipActive]}
+                        onPress={() => setNewAnchor(idx)}
+                      >
+                        <Text style={[styles.typeChipText, newAnchor === idx && styles.typeChipTextActive]}>{d}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                </>
+              )}
+
+              <Text style={styles.inputLabel}>Dana Awal Periode Pertama (Rp)</Text>
+              <TextInput
+                style={styles.input}
+                keyboardType="numeric"
+                value={initialIncome}
+                onChangeText={setInitialIncome}
+              />
+
+              <View style={styles.modalActions}>
+                <TouchableOpacity style={styles.cancelBtn} onPress={() => setAddModalVisible(false)}>
+                  <Text style={styles.cancelBtnText}>Batal</Text>
                 </TouchableOpacity>
-              ))}
-            </View>
-
-            {newType === 'WEEKLY' && (
-              <>
-                <Text style={styles.inputLabel}>Hari Mulai Mingguan</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
-                  {DAYS_OF_WEEK.map((d, idx) => (
-                    <TouchableOpacity
-                      key={d}
-                      style={[styles.dayChip, newAnchor === idx && styles.typeChipActive]}
-                      onPress={() => setNewAnchor(idx)}
-                    >
-                      <Text style={[styles.typeChipText, newAnchor === idx && styles.typeChipTextActive]}>{d}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-              </>
-            )}
-
-            <Text style={styles.inputLabel}>Dana Awal Periode Pertama (Rp)</Text>
-            <TextInput
-              style={styles.input}
-              keyboardType="numeric"
-              value={initialIncome}
-              onChangeText={setInitialIncome}
-            />
-
-            <View style={styles.modalActions}>
-              <TouchableOpacity style={styles.cancelBtn} onPress={() => setAddModalVisible(false)}>
-                <Text style={styles.cancelBtnText}>Batal</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.saveBtn} onPress={handleCreateSchema}>
-                <Text style={styles.saveBtnText}>Simpan Anggaran</Text>
-              </TouchableOpacity>
-            </View>
+                <TouchableOpacity style={styles.saveBtn} onPress={handleCreateSchema}>
+                  <Text style={styles.saveBtnText}>Simpan Anggaran</Text>
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
-      {/* MODAL KELOLA SKEMA (UBAH NAMA & HAPUS) */}
+      {/* MODAL KELOLA SKEMA (UBAH NAMA, ANCHOR DAY & HAPUS) */}
       <Modal
         visible={manageModal.visible}
         transparent
         animationType="fade"
         onRequestClose={() => setManageModal((prev) => ({ ...prev, visible: false }))}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlay}
+        >
           <View style={styles.dialogBox}>
             {!manageModal.confirmDelete ? (
               <>
@@ -386,6 +412,25 @@ const SchemaHub = ({ onSelectSchema }: { onSelectSchema: (id: string) => void })
                   placeholderTextColor={COLORS.textMuted}
                 />
 
+                {manageModal.schema?.type === 'WEEKLY' && (
+                  <>
+                    <Text style={styles.dialogLabel}>Hari Patokan Mingguan (Anchor Day)</Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
+                      {DAYS_OF_WEEK.map((d, idx) => (
+                        <TouchableOpacity
+                          key={d}
+                          style={[styles.dayChip, manageModal.anchorInput === idx && styles.typeChipActive]}
+                          onPress={() => setManageModal((prev) => ({ ...prev, anchorInput: idx }))}
+                        >
+                          <Text style={[styles.typeChipText, manageModal.anchorInput === idx && styles.typeChipTextActive]}>
+                            {d}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </ScrollView>
+                  </>
+                )}
+
                 <View style={styles.dialogActions}>
                   <TouchableOpacity
                     style={styles.dialogCancel}
@@ -393,8 +438,8 @@ const SchemaHub = ({ onSelectSchema }: { onSelectSchema: (id: string) => void })
                   >
                     <Text style={styles.dialogCancelText}>Batal</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity style={styles.dialogSave} onPress={handleRenameSchema}>
-                    <Text style={styles.dialogSaveText}>Simpan Nama</Text>
+                  <TouchableOpacity style={styles.dialogSave} onPress={handleSaveManageSchema}>
+                    <Text style={styles.dialogSaveText}>Simpan Perubahan</Text>
                   </TouchableOpacity>
                 </View>
 
@@ -425,7 +470,7 @@ const SchemaHub = ({ onSelectSchema }: { onSelectSchema: (id: string) => void })
               </>
             )}
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
@@ -434,7 +479,7 @@ const SchemaHub = ({ onSelectSchema }: { onSelectSchema: (id: string) => void })
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: COLORS.canvas },
   container: { flex: 1, backgroundColor: COLORS.canvas },
-  content: { padding: 16, paddingTop: 12, paddingBottom: 40 },
+  content: { padding: 16, paddingTop: 12 },
   topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 },
   localBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.borderDark, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, gap: 8 },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.mint },
@@ -479,7 +524,7 @@ const styles = StyleSheet.create({
   addTitle: { fontSize: 13, fontWeight: '700', color: COLORS.textMain },
   addSubText: { fontSize: 11, color: COLORS.textMuted, marginTop: 2 },
   sheetOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' },
-  modalSheet: { backgroundColor: COLORS.surface, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, borderTopWidth: 2, borderTopColor: COLORS.mint },
+  modalSheet: { backgroundColor: COLORS.surface, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, borderTopWidth: 2, borderTopColor: COLORS.mint, maxHeight: '88%' },
   modalTitle: { fontSize: 16, fontWeight: '800', color: COLORS.textMain, marginBottom: 16 },
   inputLabel: { fontSize: 11, color: COLORS.textMuted, marginBottom: 6 },
   input: { backgroundColor: COLORS.canvas, borderWidth: 1, borderColor: COLORS.borderDark, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, color: COLORS.textMain, fontSize: 13, marginBottom: 14 },

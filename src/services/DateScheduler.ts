@@ -80,7 +80,15 @@ export class DateScheduler {
     const start = new Date(startDate);
     const end = new Date(endDate);
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-    
+
     return `${start.getDate()} ${months[start.getMonth()]} – ${end.getDate()} ${months[end.getMonth()]}`;
+  }
+
+  static alignToAnchorDay(baseDateStr: string, anchorDay: number): string {
+    const date = new Date(`${baseDateStr}T00:00:00`);
+    const currentDay = date.getDay();
+    const diff = (currentDay - anchorDay + 7) % 7;
+    date.setDate(date.getDate() - diff);
+    return date.toISOString().split('T')[0];
   }
 }

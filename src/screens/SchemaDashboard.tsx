@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  Modal, TextInput, ActivityIndicator
+  Modal, TextInput, ActivityIndicator, KeyboardAvoidingView, Platform
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS } from '../theme/colors';
 import { Repository } from '../db/repository';
 import { AppSchema, SchemaPeriod, PeriodTransaction, MealLog, SnackLog, MealSession } from '../db/types';
@@ -33,6 +33,7 @@ const formatMonthLabel = (monthKey: string) => {
 };
 
 const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashboardProps) => {
+  const insets = useSafeAreaInsets();
   const [schema, setSchema] = useState<AppSchema | null>(null);
   const [periods, setPeriods] = useState<SchemaPeriod[]>([]);
   const [selectedPeriodId, setSelectedPeriodId] = useState<string>('');
@@ -255,18 +256,47 @@ const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashb
   };
 
   const handleCreateNextPeriod = async (mode: 'NORMAL_7' | 'SHORT_CUSTOM' | 'BRIDGE' | 'EXTENDED') => {
-    if (!schema || periods.length === 0) return;
+    if (!schema) return;
+    const anchor = schema.anchor_day ?? 2;
+    const newId = `period_${Date.now()}`;
+
+    if (periods.length === 0) {
+      const today = new Date().toISOString().split('T')[0];
+      const startDate = schema.type === 'WEEKLY'
+        ? DateScheduler.alignToAnchorDay(today, anchor)
+        : today;
+      const duration = mode === 'SHORT_CUSTOM' ? (customDuration || 3) : schema.type === 'WEEKLY' ? 7 : schema.type === 'MONTHLY' ? 30 : 1;
+      const endDate = DateScheduler.addDays(startDate, duration - 1);
+
+      await Repository.createPeriod({
+        id: newId,
+        schema_id: schema.id,
+        sequence_index: 1,
+        month_key: DateScheduler.formatMonthKey(startDate),
+        label: DateScheduler.generatePeriodLabel(startDate, endDate),
+        tag: `Rutin ${duration} Hari`,
+        start_date: startDate,
+        end_date: endDate,
+        duration_days: duration,
+        prev_balance: 0,
+        main_income: parseFloat(newPeriodIncome) || 0,
+        snack_budget_limit: 50000,
+      });
+
+      setPeriodModalVisible(false);
+      await loadAll(newId);
+      return;
+    }
+
     const lastPeriod = periods[periods.length - 1];
     const nextStart = DateScheduler.addDays(lastPeriod.end_date, 1);
     const startDow = DateScheduler.getDayOfWeek(nextStart);
-    const anchor = schema.anchor_day ?? 2;
 
     const option = startDow === anchor
       ? { type: mode === 'SHORT_CUSTOM' ? 'SHORT_CUSTOM' as const : 'NORMAL_7' as const, customDays: customDuration || 3 }
       : { type: mode === 'BRIDGE' ? 'BRIDGE' as const : 'EXTENDED' as const };
 
     const dates = DateScheduler.calculateNextPeriodDates(lastPeriod.end_date, anchor, option);
-    const newId = `period_${Date.now()}`;
 
     await Repository.createPeriod({
       id: newId,
@@ -300,7 +330,7 @@ const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashb
 
   if (loading && !activePeriod) {
     return (
-      <SafeAreaView style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
+      <SafeAreaView style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]} edges={['top', 'bottom', 'left', 'right']}>
         <ActivityIndicator color={COLORS.mint} size="large" />
       </SafeAreaView>
     );
@@ -311,11 +341,14 @@ const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashb
   const extraIncomes = transactions.filter((t) => t.section === 'EXTRA_INCOME');
   const otherExpenses = transactions.filter((t) => t.section === 'TAMBAHAN');
 
-  const nextStartDay = activePeriod ? DateScheduler.getDayOfWeek(DateScheduler.addDays(activePeriod.end_date, 1)) : 2;
-  const isNextOnAnchor = nextStartDay === (schema?.anchor_day ?? 2);
+  const anchor = schema?.anchor_day ?? 2;
+  const nextStartDay = activePeriod
+    ? DateScheduler.getDayOfWeek(DateScheduler.addDays(activePeriod.end_date, 1))
+    : anchor;
+  const isNextOnAnchor = nextStartDay === anchor;
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom', 'left', 'right']}>
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.headerTop}>
@@ -328,7 +361,7 @@ const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashb
           </View>
           <View style={styles.headerRight}>
             <View style={styles.lockBadge}>
-              <Text style={styles.lockText}>{activePeriod?.duration_days} Hr</Text>
+              <Text style={styles.lockText}>{activePeriod?.duration_days ?? 0} Hr</Text>
             </View>
             <View style={styles.statusDot} />
           </View>
@@ -355,7 +388,7 @@ const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashb
           ))}
         </ScrollView>
 
-        {/* Period Pills (tanpa durasi hari) */}
+        {/* Period Pills */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.periodBar}>
           {visiblePeriods.map((p) => {
             const isSelected = p.id === activePeriod?.id;
@@ -419,7 +452,10 @@ const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashb
       </View>
 
       {/* Tab Content */}
-      <ScrollView style={styles.tabContent} contentContainerStyle={styles.tabContentInner}>
+      <ScrollView
+        style={styles.tabContent}
+        contentContainerStyle={[styles.tabContentInner, { paddingBottom: 100 + insets.bottom }]}
+      >
         {activeTab === 'summary' && (
           <View style={styles.panel}>
             {/* 1. Pemasukan Card */}
@@ -584,7 +620,7 @@ const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashb
           <View style={styles.panel}>
             <View style={styles.infoCard}>
               <View>
-                <Text style={styles.infoLabel}>Total Jadwal Makan ({activePeriod?.duration_days} Hari)</Text>
+                <Text style={styles.infoLabel}>Total Jadwal Makan ({activePeriod?.duration_days ?? 0} Hari)</Text>
                 <Text style={styles.infoValue}>{formatRp(summary.total_meal)}</Text>
               </View>
               <View style={styles.autoBadgeLarge}>
@@ -648,7 +684,7 @@ const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashb
           <View style={styles.panel}>
             <View style={styles.infoCard}>
               <View>
-                <Text style={styles.infoLabel}>Total Daftar Jajan ({activePeriod?.duration_days} Hari)</Text>
+                <Text style={styles.infoLabel}>Total Daftar Jajan ({activePeriod?.duration_days ?? 0} Hari)</Text>
                 <Text style={styles.infoValue}>{formatRp(summary.total_snack)}</Text>
               </View>
               <View style={styles.autoBadgeLarge}>
@@ -690,7 +726,7 @@ const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashb
 
       {/* FAB */}
       <TouchableOpacity
-        style={styles.fab}
+        style={[styles.fab, { bottom: 20 + insets.bottom }]}
         onPress={() => {
           setIsDadakanMode(false);
           setQuickModalVisible(true);
@@ -709,7 +745,7 @@ const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashb
 
       {/* MODAL EDIT PEMASUKAN UTAMA */}
       <Modal visible={incomeModalVisible} transparent animationType="fade" onRequestClose={() => setIncomeModalVisible(false)}>
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
           <View style={styles.dialogBox}>
             <Text style={styles.dialogTitle}>Ubah Pemasukan Utama</Text>
             <TextInput
@@ -729,12 +765,12 @@ const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashb
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* MODAL EDIT POS POKOK (GALON / INTERNET / BENSIN / LISTRIK) */}
       <Modal visible={pokokModal.visible} transparent animationType="fade" onRequestClose={() => setPokokModal((p) => ({ ...p, visible: false }))}>
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
           <View style={styles.dialogBox}>
             <Text style={styles.dialogTitle}>Biaya {pokokModal.category}</Text>
             <TextInput
@@ -754,12 +790,12 @@ const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashb
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* MODAL EDIT MAKAN */}
       <Modal visible={mealModal.visible} transparent animationType="fade" onRequestClose={() => setMealModal((p) => ({ ...p, visible: false }))}>
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
           <View style={styles.dialogBox}>
             <Text style={styles.dialogTitle}>Makan {mealModal.session} ({mealModal.date})</Text>
             <TextInput
@@ -786,12 +822,12 @@ const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashb
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* MODAL EDIT JAJAN */}
       <Modal visible={snackModal.visible} transparent animationType="fade" onRequestClose={() => setSnackModal((p) => ({ ...p, visible: false }))}>
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
           <View style={styles.dialogBox}>
             <Text style={styles.dialogTitle}>Daftar Jajan ({snackModal.date})</Text>
             <TextInput
@@ -818,16 +854,21 @@ const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashb
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* MODAL TAMBAH PERIODE */}
       <Modal visible={periodModalVisible} transparent animationType="slide" onRequestClose={() => setPeriodModalVisible(false)}>
-        <View style={[styles.modalOverlay, { justifyContent: 'flex-end' }]}>
-          <View style={styles.sheetBox}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={[styles.modalOverlay, { justifyContent: 'flex-end', padding: 0 }]}
+        >
+          <View style={[styles.sheetBox, { paddingBottom: 20 + insets.bottom }]}>
             <Text style={styles.dialogTitle}>Mulai Periode Baru</Text>
             <Text style={styles.rowSubText}>
-              Sisa saldo {formatRp(summary.final_balance)} akan otomatis ditambahkan ke periode ini.
+              {periods.length === 0
+                ? `Periode perdana akan diselaraskan ke hari mulai rutin (${DAY_NAMES[anchor]}).`
+                : `Sisa saldo ${formatRp(summary.final_balance)} akan otomatis ditambahkan ke periode ini.`}
             </Text>
 
             <Text style={[styles.summaryLabel, { marginTop: 12, marginBottom: 6 }]}>Dana Rutin Periode Baru (Rp)</Text>
@@ -876,7 +917,7 @@ const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashb
               <Text style={styles.dialogCancelText}>Batal</Text>
             </TouchableOpacity>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* MODAL INSPECT & HAPUS TRANSAKSI */}
@@ -943,7 +984,7 @@ const styles = StyleSheet.create({
   tabText: { fontSize: 10, fontWeight: '600', color: COLORS.textMuted },
   activeTabText: { color: COLORS.mint, fontWeight: '700' },
   tabContent: { flex: 1 },
-  tabContentInner: { padding: 16, paddingBottom: 100 },
+  tabContentInner: { padding: 16 },
   panel: { gap: 16 },
   sectionCard: { backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.borderDark, borderRadius: 20, padding: 14 },
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
@@ -973,7 +1014,7 @@ const styles = StyleSheet.create({
   autoBadgeText: { fontSize: 9, fontWeight: '800', color: COLORS.badgeText },
   addBtn: { backgroundColor: COLORS.badgeBg, borderWidth: 1, borderColor: 'rgba(46, 111, 86, 0.25)', borderRadius: 12, paddingVertical: 10, alignItems: 'center', marginTop: 6 },
   addBtnText: { fontSize: 12, fontWeight: '600', color: COLORS.mint },
-  fab: { position: 'absolute', bottom: 24, right: 24, width: 56, height: 56, borderRadius: 16, backgroundColor: COLORS.mint, alignItems: 'center', justifyContent: 'center', elevation: 8 },
+  fab: { position: 'absolute', right: 24, width: 56, height: 56, borderRadius: 16, backgroundColor: COLORS.mint, alignItems: 'center', justifyContent: 'center', elevation: 8 },
   fabIcon: { fontSize: 28, color: '#FFFFFF', fontWeight: '700' },
   infoCard: { backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.borderDark, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   infoLabel: { fontSize: 10, color: COLORS.textMuted },

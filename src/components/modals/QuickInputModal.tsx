@@ -3,6 +3,7 @@ import {
   View, Text, StyleSheet, Modal, TouchableOpacity,
   TextInput, KeyboardAvoidingView, Platform, ScrollView
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS } from '../../theme/colors';
 
 interface DayOption {
@@ -43,6 +44,7 @@ const QuickInputModal = ({
   const [showTimePicker, setShowTimePicker] = useState(false);
   const [selectedDate, setSelectedDate] = useState('');
   const [customTime, setCustomTime] = useState('12:00');
+  const insets = useSafeAreaInsets();
 
   useEffect(() => {
     if (visible) {
@@ -83,11 +85,11 @@ const QuickInputModal = ({
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.overlay}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.sheet}
-        >
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.overlay}
+      >
+        <View style={[styles.sheet, { paddingBottom: 20 + insets.bottom }]}>
           <View style={styles.header}>
             <Text style={styles.title}>
               {isExtraIncome ? 'Tambah Pemasukan Dadakan' : 'Catat Transaksi Cepat'}
@@ -97,7 +99,11 @@ const QuickInputModal = ({
             </TouchableOpacity>
           </View>
 
-          <ScrollView style={styles.form} showsVerticalScrollIndicator={false}>
+          <ScrollView
+            style={styles.form}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
             {/* Timestamp Display & Toggle */}
             <View style={styles.timestampBox}>
               <Text style={styles.timestampText}>🕒 {displayDayLabel} • {customTime} WIB</Text>
@@ -211,8 +217,8 @@ const QuickInputModal = ({
               <Text style={styles.submitBtnText}>Simpan Catatan</Text>
             </TouchableOpacity>
           </ScrollView>
-        </KeyboardAvoidingView>
-      </View>
+        </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };
@@ -248,7 +254,7 @@ const styles = StyleSheet.create({
   inputGroup: { marginBottom: 12 },
   inputLabel: { fontSize: 11, color: COLORS.textMuted, marginBottom: 6 },
   input: { backgroundColor: COLORS.canvas, borderWidth: 1, borderColor: COLORS.borderDark, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, color: COLORS.textMain, fontSize: 13 },
-  submitBtn: { backgroundColor: COLORS.mint, borderRadius: 16, paddingVertical: 14, alignItems: 'center', marginTop: 8, marginBottom: 20 },
+  submitBtn: { backgroundColor: COLORS.mint, borderRadius: 16, paddingVertical: 14, alignItems: 'center', marginTop: 8, marginBottom: 8 },
   submitBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
 });
 

@@ -80,26 +80,6 @@ async function initTables(db: SQLite.SQLiteDatabase) {
       is_synced INTEGER DEFAULT 0
     );
   `);
-
-  // Seed data awal jika database masih kosong
-  const existing = await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) as count FROM schemas');
-  if ((existing?.count ?? 0) === 0) {
-    const now = new Date().toISOString();
-    await db.runAsync(
-      `INSERT INTO schemas (id, name, type, anchor_day, is_primary, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      ['weekly_continuous', 'Skema Utama', 'WEEKLY', 2, 1, now, now]
-    );
-    await db.runAsync(
-      `INSERT INTO schema_periods (id, schema_id, sequence_index, month_key, label, tag, start_date, end_date, duration_days, prev_balance, main_income, snack_budget_limit, is_active, created_at, updated_at, is_synced)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ['period_1', 'weekly_continuous', 1, '2026-10', '20 Okt – 26 Okt', 'Normal 7 Hari', '2026-10-20', '2026-10-26', 7, 102500, 600000, 50000, 1, now, now, 0]
-    );
-    await db.runAsync(
-      `INSERT INTO period_transactions (id, period_id, section, category, title, amount, transaction_at, created_at, updated_at, is_synced)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ['tx_1', 'period_1', 'TAMBAHAN', 'Laundry', 'Laundry', 23000, now, now, now, 0]
-    );
-  }
 }
 
 export const Repository = {
@@ -115,6 +95,14 @@ export const Repository = {
     await db.runAsync(
       `INSERT INTO schemas (id, name, type, anchor_day, is_primary, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
       [schema.id, schema.name, schema.type, schema.anchor_day ?? 2, schema.is_primary ? 1 : 0, now, now]
+    );
+  },
+
+  async updateSchemaAnchorDay(schemaId: string, anchorDay: number) {
+    const db = await getDB();
+    await db.runAsync(
+      'UPDATE schemas SET anchor_day = ?, updated_at = ? WHERE id = ?',
+      [anchorDay, new Date().toISOString(), schemaId]
     );
   },
 

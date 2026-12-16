@@ -13,6 +13,7 @@
     },
     "android": {
       "package": "com.zefanya.dompetku",
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#F5F4F0"
@@ -21,14 +22,14 @@
     "ios": {
       "icon": "./assets/images/icon.png"
     },
+    "plugins": [
+      "expo-sqlite",
+      "expo-font"
+    ],
     "extra": {
       "eas": {
         "projectId": "3ab6327c-84a3-452a-b97f-1c92c7ba9a36"
       }
     }
-  },
-  "plugins": [
-    "expo-sqlite",
-    "expo-font"
-  ]
+  }
 }

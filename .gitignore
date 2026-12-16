@@ -1,1 +1,37 @@
-node_modules
+# Dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native folders (generated via npx expo prebuild)
+/android
+/ios
+
+# Build artifacts & Keystores
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+*.apk
+*.aab
+
+# Metro & TypeScript cache
+.metro-health-check*
+*.tsbuildinfo
+
+# Logs
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# Environment & Local files
+.env
+.env*.local
+.DS_Store
+Thumbs.db
