@@ -69,6 +69,26 @@ const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashb
 
   const [inspectTx, setInspectTx] = useState<PeriodTransaction | null>(null);
 
+  const [managePeriodModal, setManagePeriodModal] = useState<{
+    visible: boolean;
+    label: string;
+    tag: string;
+    startDate: string;
+    endDate: string;
+    mainIncome: string;
+    snackLimit: string;
+    confirmDelete: boolean;
+  }>({
+    visible: false,
+    label: '',
+    tag: '',
+    startDate: '',
+    endDate: '',
+    mainIncome: '',
+    snackLimit: '',
+    confirmDelete: false,
+  });
+
   const loadAll = useCallback(async (keepPeriodId?: string) => {
     setLoading(true);
     try {
@@ -91,9 +111,15 @@ const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashb
       const syncedPeriods = AppEngine.recalculateChain(rawPeriods, allTxs, allMeals, allSnacks);
       setPeriods(syncedPeriods);
 
-      const targetId = keepPeriodId && syncedPeriods.some((p) => p.id === keepPeriodId)
-        ? keepPeriodId
-        : syncedPeriods[syncedPeriods.length - 1]?.id || '';
+      const todayStr = DateScheduler.getTodayLocal();
+      const currentPeriod = syncedPeriods.find(
+        (p) => p.start_date <= todayStr && todayStr <= p.end_date
+      );
+
+      const targetId =
+        keepPeriodId && syncedPeriods.some((p) => p.id === keepPeriodId)
+          ? keepPeriodId
+          : currentPeriod?.id || syncedPeriods[syncedPeriods.length - 1]?.id || '';
 
       setSelectedPeriodId(targetId);
 
@@ -317,6 +343,57 @@ const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashb
     await loadAll(newId);
   };
 
+  const openManagePeriodModal = () => {
+    if (!activePeriod) return;
+    setManagePeriodModal({
+      visible: true,
+      label: activePeriod.label,
+      tag: activePeriod.tag ?? '',
+      startDate: activePeriod.start_date,
+      endDate: activePeriod.end_date,
+      mainIncome: String(activePeriod.main_income ?? 0),
+      snackLimit: String(activePeriod.snack_budget_limit ?? 50000),
+      confirmDelete: false,
+    });
+  };
+
+  const handleSaveManagePeriod = async () => {
+    if (!activePeriod || !managePeriodModal.label.trim()) return;
+
+    const start = DateScheduler.parseLocalDate(managePeriodModal.startDate);
+    const end = DateScheduler.parseLocalDate(managePeriodModal.endDate);
+    const isValidDates =
+      /^\d{4}-\d{2}-\d{2}$/.test(managePeriodModal.startDate) &&
+      /^\d{4}-\d{2}-\d{2}$/.test(managePeriodModal.endDate) &&
+      end >= start;
+
+    const durationDays = isValidDates
+      ? Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1
+      : activePeriod.duration_days;
+
+    await Repository.updatePeriod(activePeriod.id, {
+      label: managePeriodModal.label.trim(),
+      tag: managePeriodModal.tag.trim(),
+      start_date: isValidDates ? managePeriodModal.startDate : activePeriod.start_date,
+      end_date: isValidDates ? managePeriodModal.endDate : activePeriod.end_date,
+      duration_days: durationDays,
+      month_key: isValidDates
+        ? DateScheduler.formatMonthKey(managePeriodModal.startDate)
+        : activePeriod.month_key,
+      main_income: parseFloat(managePeriodModal.mainIncome) || 0,
+      snack_budget_limit: parseFloat(managePeriodModal.snackLimit) || 50000,
+    });
+    setManagePeriodModal((prev) => ({ ...prev, visible: false, confirmDelete: false }));
+    await loadAll(activePeriod.id);
+  };
+
+  const handleDeletePeriod = async () => {
+    if (!activePeriod) return;
+    await Repository.deletePeriod(activePeriod.id);
+    setManagePeriodModal((prev) => ({ ...prev, visible: false, confirmDelete: false }));
+    await loadAll();
+  };
+
   const handleDeleteTx = async (id: string) => {
     await Repository.deleteTransaction(id);
     setInspectTx(null);
@@ -363,7 +440,15 @@ const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashb
             <View style={styles.lockBadge}>
               <Text style={styles.lockText}>{activePeriod?.duration_days ?? 0} Hr</Text>
             </View>
-            <View style={styles.statusDot} />
+            {activePeriod && (
+              <TouchableOpacity
+                style={styles.moreBtn}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                onPress={openManagePeriodModal}
+              >
+                <Text style={styles.moreBtnText}>•••</Text>
+              </TouchableOpacity>
+            )}
           </View>
         </View>
 
@@ -943,6 +1028,121 @@ const SchemaDashboard = ({ schemaId = 'weekly_continuous', onBack }: SchemaDashb
           </View>
         </View>
       </Modal>
+
+      {/* MODAL KELOLA PERIODE (EDIT & HAPUS) */}
+      <Modal
+        visible={managePeriodModal.visible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setManagePeriodModal((prev) => ({ ...prev, visible: false }))}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlay}
+        >
+          <View style={styles.dialogBox}>
+            {!managePeriodModal.confirmDelete ? (
+              <>
+                <Text style={styles.dialogTitle}>Kelola Periode</Text>
+
+                <Text style={styles.summaryLabel}>Label Periode</Text>
+                <TextInput
+                  style={[styles.dialogInput, { marginTop: 4 }]}
+                  value={managePeriodModal.label}
+                  onChangeText={(v) => setManagePeriodModal((prev) => ({ ...prev, label: v }))}
+                  placeholder="Contoh: 15 Des – 21 Des"
+                  placeholderTextColor={COLORS.textMuted}
+                />
+
+                <Text style={styles.summaryLabel}>Keterangan / Tag</Text>
+                <TextInput
+                  style={[styles.dialogInput, { marginTop: 4 }]}
+                  value={managePeriodModal.tag}
+                  onChangeText={(v) => setManagePeriodModal((prev) => ({ ...prev, tag: v }))}
+                  placeholder="Contoh: Normal 7 Hari / Perkiraan"
+                  placeholderTextColor={COLORS.textMuted}
+                />
+
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.summaryLabel}>Mulai (YYYY-MM-DD)</Text>
+                    <TextInput
+                      style={[styles.dialogInput, { marginTop: 4 }]}
+                      value={managePeriodModal.startDate}
+                      onChangeText={(v) => setManagePeriodModal((prev) => ({ ...prev, startDate: v }))}
+                      placeholder="2026-12-15"
+                      placeholderTextColor={COLORS.textMuted}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.summaryLabel}>Selesai (YYYY-MM-DD)</Text>
+                    <TextInput
+                      style={[styles.dialogInput, { marginTop: 4 }]}
+                      value={managePeriodModal.endDate}
+                      onChangeText={(v) => setManagePeriodModal((prev) => ({ ...prev, endDate: v }))}
+                      placeholder="2026-12-21"
+                      placeholderTextColor={COLORS.textMuted}
+                    />
+                  </View>
+                </View>
+
+                <Text style={styles.summaryLabel}>Pemasukan Utama (Rp)</Text>
+                <TextInput
+                  style={[styles.dialogInput, { marginTop: 4 }]}
+                  keyboardType="numeric"
+                  value={managePeriodModal.mainIncome}
+                  onChangeText={(v) => setManagePeriodModal((prev) => ({ ...prev, mainIncome: v }))}
+                />
+
+                <Text style={styles.summaryLabel}>Batas Anggaran Jajan (Rp)</Text>
+                <TextInput
+                  style={[styles.dialogInput, { marginTop: 4 }]}
+                  keyboardType="numeric"
+                  value={managePeriodModal.snackLimit}
+                  onChangeText={(v) => setManagePeriodModal((prev) => ({ ...prev, snackLimit: v }))}
+                />
+
+                <View style={styles.dialogActions}>
+                  <TouchableOpacity
+                    style={styles.dialogCancel}
+                    onPress={() => setManagePeriodModal((prev) => ({ ...prev, visible: false }))}
+                  >
+                    <Text style={styles.dialogCancelText}>Batal</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.dialogSave} onPress={handleSaveManagePeriod}>
+                    <Text style={styles.dialogSaveText}>Simpan</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <TouchableOpacity
+                  style={styles.deleteTriggerBtn}
+                  onPress={() => setManagePeriodModal((prev) => ({ ...prev, confirmDelete: true }))}
+                >
+                  <Text style={styles.deleteTriggerText}>Hapus Periode Ini</Text>
+                </TouchableOpacity>
+              </>
+            ) : (
+              <>
+                <Text style={[styles.dialogTitle, { color: COLORS.coral }]}>Hapus Periode?</Text>
+                <Text style={styles.deleteWarningText}>
+                  Seluruh catatan makan, jajan, dan transaksi di periode "{activePeriod?.label}" akan dihapus permanen.
+                </Text>
+                <View style={styles.dialogActions}>
+                  <TouchableOpacity
+                    style={styles.dialogCancel}
+                    onPress={() => setManagePeriodModal((prev) => ({ ...prev, confirmDelete: false }))}
+                  >
+                    <Text style={styles.dialogCancelText}>Batal</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.dialogDangerBtn} onPress={handleDeletePeriod}>
+                    <Text style={styles.dialogSaveText}>Ya, Hapus</Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -960,6 +1160,20 @@ const styles = StyleSheet.create({
   lockBadge: { backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.borderDark, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
   lockText: { fontSize: 10, color: COLORS.textMuted },
   statusDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.mint },
+  moreBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.borderDark,
+  },
+  moreBtnText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: COLORS.textMuted,
+    letterSpacing: 1,
+  },
   filterBar: { flexDirection: 'row', marginBottom: 8 },
   filterPill: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.borderDark, marginRight: 6 },
   activeFilterPill: { backgroundColor: COLORS.badgeBg, borderColor: COLORS.mint },
@@ -1046,6 +1260,32 @@ const styles = StyleSheet.create({
   dialogSaveText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
   optionBtn: { backgroundColor: COLORS.canvas, borderWidth: 1, borderColor: COLORS.borderDark, borderRadius: 14, padding: 14, marginBottom: 10 },
   optionTitle: { fontSize: 13, fontWeight: '700', color: COLORS.mint, marginBottom: 2 },
+  deleteTriggerBtn: {
+    marginTop: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: `${COLORS.coral}40`,
+    alignItems: 'center',
+  },
+  deleteTriggerText: {
+    color: COLORS.coral,
+    fontWeight: '700',
+    fontSize: 12,
+  },
+  deleteWarningText: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+    lineHeight: 18,
+    marginBottom: 18,
+  },
+  dialogDangerBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: COLORS.coral,
+    alignItems: 'center',
+  },
 });
 
 export default SchemaDashboard;

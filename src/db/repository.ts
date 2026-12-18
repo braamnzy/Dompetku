@@ -139,6 +139,57 @@ export const Repository = {
     );
   },
 
+  async updatePeriod(
+    periodId: string,
+    payload: {
+      label: string;
+      tag?: string;
+      start_date?: string;
+      end_date?: string;
+      duration_days?: number;
+      month_key?: string;
+      main_income: number;
+      snack_budget_limit: number;
+    }
+  ) {
+    const db = await getDB();
+    await db.runAsync(
+      `UPDATE schema_periods
+       SET label = ?,
+           tag = ?,
+           start_date = COALESCE(?, start_date),
+           end_date = COALESCE(?, end_date),
+           duration_days = COALESCE(?, duration_days),
+           month_key = COALESCE(?, month_key),
+           main_income = ?,
+           snack_budget_limit = ?,
+           updated_at = ?
+       WHERE id = ?`,
+      [
+        payload.label,
+        payload.tag ?? '',
+        payload.start_date ?? null,
+        payload.end_date ?? null,
+        payload.duration_days ?? null,
+        payload.month_key ?? null,
+        payload.main_income,
+        payload.snack_budget_limit,
+        new Date().toISOString(),
+        periodId,
+      ]
+    );
+  },
+
+  async deletePeriod(periodId: string) {
+    const db = await getDB();
+    await db.withTransactionAsync(async () => {
+      await db.runAsync('DELETE FROM period_transactions WHERE period_id = ?', [periodId]);
+      await db.runAsync('DELETE FROM meal_logs WHERE period_id = ?', [periodId]);
+      await db.runAsync('DELETE FROM snack_logs WHERE period_id = ?', [periodId]);
+      await db.runAsync('DELETE FROM schema_periods WHERE id = ?', [periodId]);
+    });
+  },
+
   async getTransactionsByPeriod(periodId: string): Promise<PeriodTransaction[]> {
     const db = await getDB();
     const rows = await db.getAllAsync<any>(

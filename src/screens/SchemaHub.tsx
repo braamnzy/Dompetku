@@ -52,10 +52,15 @@ const SchemaHub = ({ onSelectSchema }: { onSelectSchema: (id: string) => void })
     try {
       const schemas = await Repository.getAllSchemas();
       const summaries: SchemaCardSummary[] = [];
+      const todayStr = DateScheduler.getTodayLocal();
 
       for (const s of schemas) {
         const periods = await Repository.getPeriodsBySchema(s.id);
-        const active = periods[periods.length - 1];
+        // Prioritaskan periode yang mencakup tanggal hari ini, fallback ke periode terakhir
+        const active =
+          periods.find((p) => p.start_date <= todayStr && todayStr <= p.end_date) ||
+          periods[periods.length - 1];
+
         if (active) {
           const txs = await Repository.getTransactionsByPeriod(active.id);
           const meals = await Repository.getMealLogs(active.id);
